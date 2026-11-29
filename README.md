@@ -1,4 +1,4 @@
-# FastFit
+# Horae
 
 Offline fasting tracker for iOS and Android. Slice 1 is the fast: choose a plan, start whenever you want, and keep the result. No ads, no account, no paywall. Elapsed time is calculated from the start timestamp, so leaving the app does not pause it.
 

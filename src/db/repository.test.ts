@@ -121,8 +121,8 @@ async function tempSession(): Promise<{
   reopen: () => Promise<void>;
   close: () => void;
 }> {
-  const dir = mkdtempSync(join(tmpdir(), 'fastfit-'));
-  const path = join(dir, 'fastfit.db');
+  const dir = mkdtempSync(join(tmpdir(), 'horae-'));
+  const path = join(dir, 'horae.db');
   let executor = openNodeExecutor(path);
   let n = 0;
   const session = {

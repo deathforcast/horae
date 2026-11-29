@@ -1,5 +1,5 @@
 /** Product name shown in the interface. Rename the app here. */
-export const APP_NAME = 'FastFit';
+export const APP_NAME = 'Horae';
 
 /**
  * Local database file. This is a storage id, not the product name,

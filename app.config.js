@@ -12,11 +12,11 @@ const APP_NAME = match[1];
 /** @type {import('expo/config').ExpoConfig} */
 module.exports = {
   name: APP_NAME,
-  slug: 'fastfit',
+  slug: 'horae',
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
-  scheme: 'fastfit',
+  scheme: 'horae',
   userInterfaceStyle: 'dark',
   backgroundColor: '#11130F',
   ios: {
