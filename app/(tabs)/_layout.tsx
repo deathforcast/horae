@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { HistoryIcon, TodayIcon } from '@/src/components/Icons';
+import { HistoryIcon, TodayIcon, WorkoutIcon } from '@/src/components/Icons';
 import { colors, fonts } from '@/src/theme';
 
 export default function TabLayout() {
@@ -31,6 +31,13 @@ export default function TabLayout() {
         options={{
           title: 'Today',
           tabBarIcon: ({ color }) => <TodayIcon color={typeof color === 'string' ? color : colors.ember} />,
+        }}
+      />
+      <Tabs.Screen
+        name="workouts"
+        options={{
+          title: 'Workouts',
+          tabBarIcon: ({ color }) => <WorkoutIcon color={typeof color === 'string' ? color : colors.faint} />,
         }}
       />
       <Tabs.Screen

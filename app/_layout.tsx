@@ -13,6 +13,7 @@ import { Outfit_700Bold } from '@expo-google-fonts/outfit/700Bold';
 
 import { APP_NAME } from '@/src/config';
 import { FastingProvider } from '@/src/fasting/store';
+import { WorkoutProvider } from '@/src/workouts/store';
 import { colors } from '@/src/theme';
 
 export { ErrorBoundary } from 'expo-router';
@@ -52,14 +53,16 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <FastingProvider>
-        <Head>
-          <title>{APP_NAME}</title>
-          <style>{'html, body, #root { background-color: #0B0C0A; }'}</style>
-        </Head>
-        <ThemeProvider value={navigationTheme}>
-          <StatusBar style="light" />
-          <RootFrame />
-        </ThemeProvider>
+        <WorkoutProvider>
+          <Head>
+            <title>{APP_NAME}</title>
+            <style>{'html, body, #root { background-color: #0B0C0A; }'}</style>
+          </Head>
+          <ThemeProvider value={navigationTheme}>
+            <StatusBar style="light" />
+            <RootFrame />
+          </ThemeProvider>
+        </WorkoutProvider>
       </FastingProvider>
     </SafeAreaProvider>
   );
