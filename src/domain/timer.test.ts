@@ -56,6 +56,21 @@ describe('computeTimer', () => {
     expect(snapshot.isOvertime).toBe(false);
   });
 
+  it('floors elapsed and remaining from one second so they add up to the goal', () => {
+    const snapshot = computeTimer(START, 16, START + 2 * HOUR_MS + 3 * MINUTE_MS + 4_600);
+    expect(snapshot.elapsedMs).toBe(2 * HOUR_MS + 3 * MINUTE_MS + 4_000);
+    expect(snapshot.remainingMs).toBe(13 * HOUR_MS + 56 * MINUTE_MS + 56_000);
+    expect(snapshot.overtimeMs).toBe(0);
+    expect(snapshot.elapsedMs + snapshot.remainingMs).toBe(snapshot.goalMs);
+
+    const over = computeTimer(START, 16, START + 16 * HOUR_MS + 1_600);
+    expect(over.elapsedMs).toBe(16 * HOUR_MS + 1_000);
+    expect(over.remainingMs).toBe(0);
+    expect(over.overtimeMs).toBe(1_000);
+    expect(over.isOvertime).toBe(true);
+    expect(over.elapsedMs - over.overtimeMs + over.remainingMs).toBe(over.goalMs);
+  });
+
   it('rejects a goal that is not a real fasting length', () => {
     expect(() => computeTimer(START, 0, START)).toThrow(/whole number/);
     expect(() => computeTimer(START, 16, Number.NaN)).toThrow(/finite/);
@@ -132,6 +147,13 @@ describe('start edits and completed fasts', () => {
 
     const met = describeCompleted({ startedAt: START, endedAt: START + 16 * HOUR_MS, fastingHours: 16 });
     expect(outcomeLabel(met)).toEqual({ text: 'Goal met', tone: 'met' });
+
+    const justOver = describeCompleted({
+      startedAt: START,
+      endedAt: START + 16 * HOUR_MS + 45_000,
+      fastingHours: 16,
+    });
+    expect(outcomeLabel(justOver)).toEqual({ text: '45s over', tone: 'over' });
   });
 
   it('refuses an end time before the start', () => {
@@ -147,7 +169,9 @@ describe('display formatting', () => {
     expect(formatLength(45_000)).toBe('45s');
     expect(formatLength(5 * MINUTE_MS)).toBe('5m');
     expect(formatLength(2 * HOUR_MS)).toBe('2h');
+    expect(formatLength(2 * HOUR_MS + 30_000)).toBe('2h 0m 30s');
     expect(formatLength(2 * HOUR_MS + 4 * MINUTE_MS)).toBe('2h 4m');
+    expect(formatLength(2 * HOUR_MS + 4 * MINUTE_MS + 5_000)).toBe('2h 4m 5s');
     expect(goalLabel(1)).toBe('1 hour goal');
     expect(goalLabel(16)).toBe('16 hour goal');
   });

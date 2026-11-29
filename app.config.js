@@ -18,13 +18,15 @@ module.exports = {
   icon: './assets/images/icon.png',
   scheme: 'horae',
   userInterfaceStyle: 'dark',
-  backgroundColor: '#11130F',
+  backgroundColor: '#121411',
   ios: {
     supportsTablet: true,
+    bundleIdentifier: 'com.shanecampanella.horae',
   },
   android: {
+    package: 'com.shanecampanella.horae',
     adaptiveIcon: {
-      backgroundColor: '#11130F',
+      backgroundColor: '#121411',
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -51,7 +53,7 @@ module.exports = {
       {
         image: './assets/images/splash-icon.png',
         resizeMode: 'contain',
-        backgroundColor: '#11130F',
+        backgroundColor: '#121411',
       },
     ],
     'expo-sqlite',

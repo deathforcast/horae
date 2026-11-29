@@ -10,7 +10,7 @@ import {
   PLAN_PRESETS,
   clampFastingHours,
   createCustomPlan,
-  isValidFastingHours,
+  parseFastingHoursInput,
   planSummary,
   presetDetail,
 } from '@/src/domain/plans';
@@ -27,10 +27,9 @@ export function PlanPicker({ busy, actionError, onStart }: PlanPickerProps) {
   const [selectedId, setSelectedId] = useState<PlanId>('16-8');
   const [customText, setCustomText] = useState('14');
 
-  const customHours = Number(customText);
-  const customValid = isValidFastingHours(customHours);
+  const customHours = parseFastingHoursInput(customText);
   const preset = PLAN_PRESETS.find((plan) => plan.id === selectedId) ?? null;
-  const plan = selectedId === 'custom' ? (customValid ? createCustomPlan(customHours) : null) : preset;
+  const plan = selectedId === 'custom' ? (customHours == null ? null : createCustomPlan(customHours)) : preset;
 
   function setCustom(next: number) {
     const hours = clampFastingHours(next);
@@ -72,7 +71,7 @@ export function PlanPicker({ busy, actionError, onStart }: PlanPickerProps) {
                 <Text style={styles.cardTitle}>Custom</Text>
                 <Text style={styles.cardDetail}>{presetDetail('custom')}</Text>
               </View>
-              <Text style={styles.cardHours}>{customValid ? `${customHours}h` : '—'}</Text>
+              <Text style={styles.cardHours}>{customHours == null ? '—' : `${customHours}h`}</Text>
             </Pressable>
             {selectedId === 'custom' ? (
               <View style={styles.custom}>
@@ -80,8 +79,8 @@ export function PlanPicker({ busy, actionError, onStart }: PlanPickerProps) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Decrease fasting hours"
-                    disabled={customHours <= MIN_FASTING_HOURS}
-                    onPress={() => setCustom((customValid ? customHours : 14) - 1)}
+                    disabled={customHours != null && customHours <= MIN_FASTING_HOURS}
+                    onPress={() => setCustom((customHours ?? 14) - 1)}
                     style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
                     <Text style={styles.stepLabel}>−</Text>
                   </Pressable>
@@ -89,27 +88,31 @@ export function PlanPicker({ busy, actionError, onStart }: PlanPickerProps) {
                     accessibilityLabel="Custom fasting hours"
                     keyboardType="number-pad"
                     inputMode="numeric"
-                    maxLength={3}
                     value={customText}
                     onChangeText={(text) => {
                       setSelectedId('custom');
-                      setCustomText(text.replace(/[^0-9]/g, '').slice(0, 3));
+                      setCustomText(text);
                     }}
                     onFocus={() => setSelectedId('custom')}
                     style={styles.hoursInput}
+                    testID="custom-hours"
                   />
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Increase fasting hours"
-                    disabled={customHours >= MAX_FASTING_HOURS}
-                    onPress={() => setCustom((customValid ? customHours : 14) + 1)}
+                    disabled={customHours != null && customHours >= MAX_FASTING_HOURS}
+                    onPress={() => setCustom((customHours ?? 14) + 1)}
                     style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
                     <Text style={styles.stepLabel}>+</Text>
                   </Pressable>
                 </View>
-                <Text style={styles.customHint}>
-                  {customValid ? planSummary(createCustomPlan(customHours)) : 'Use a whole number from 1 to 168.'}
-                </Text>
+                {customHours == null ? (
+                  <Text style={styles.customError} accessibilityRole="alert" testID="custom-hours-error">
+                    Use a whole number from 1 to 168.
+                  </Text>
+                ) : (
+                  <Text style={styles.customHint}>{planSummary(createCustomPlan(customHours))}</Text>
+                )}
               </View>
             ) : null}
           </View>
@@ -254,6 +257,11 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 13,
     color: colors.muted,
+  },
+  customError: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.coral,
   },
   footer: {
     paddingHorizontal: 22,

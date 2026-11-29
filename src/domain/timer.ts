@@ -68,16 +68,20 @@ export function computeTimer(startedAt: number, fastingHours: number, now: numbe
     throw new Error('Timestamps must be finite');
   }
   const goal = goalMs(fastingHours);
-  const elapsedMs = Math.max(0, now - startedAt);
-  const overtimeMs = Math.max(0, elapsedMs - goal);
-  const remainingMs = Math.max(0, goal - elapsedMs);
+  const goalSeconds = goal / 1000;
+  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const remainingSeconds = Math.max(0, goalSeconds - elapsedSeconds);
+  const overtimeSeconds = Math.max(0, elapsedSeconds - goalSeconds);
+  const elapsedMs = elapsedSeconds * 1000;
+  const remainingMs = remainingSeconds * 1000;
+  const overtimeMs = overtimeSeconds * 1000;
   return {
     elapsedMs,
     goalMs: goal,
     remainingMs,
     overtimeMs,
     progress: Math.min(1, elapsedMs / goal),
-    isOvertime: elapsedMs > goal,
+    isOvertime: overtimeSeconds > 0,
   };
 }
 

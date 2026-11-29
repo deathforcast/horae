@@ -1,4 +1,3 @@
-import { MINUTE_MS } from '@/src/domain/timer';
 import type { FastResult, TimerMode, TimerSnapshot } from '@/src/domain/types';
 
 export type TimerReadout = {
@@ -23,11 +22,11 @@ export function formatLength(ms: number): string {
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
-  if (hours > 0 && minutes === 0) return `${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  if (minutes > 0 && seconds === 0) return `${minutes}m`;
-  if (minutes > 0) return `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0 || (hours > 0 && seconds > 0)) parts.push(`${minutes}m`);
+  if (seconds > 0 || parts.length === 0) parts.push(`${seconds}s`);
+  return parts.join(' ');
 }
 
 export function goalLabel(fastingHours: number): string {
@@ -73,7 +72,8 @@ export function timerReadout(snapshot: TimerSnapshot, mode: TimerMode): TimerRea
 
 export function outcomeLabel(result: FastResult): { text: string; tone: 'early' | 'met' | 'over' } {
   if (result.endedEarly) return { text: 'Ended early', tone: 'early' };
-  if (result.overtimeMs >= MINUTE_MS) return { text: `${formatLength(result.overtimeMs)} over`, tone: 'over' };
+  const overtimeMs = Math.floor(result.overtimeMs / 1000) * 1000;
+  if (overtimeMs > 0) return { text: `${formatLength(overtimeMs)} over`, tone: 'over' };
   return { text: 'Goal met', tone: 'met' };
 }
 

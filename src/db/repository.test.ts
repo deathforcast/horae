@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PLAN_PRESETS, createCustomPlan } from '@/src/domain/plans';
 import { HOUR_MS, MAX_LOOKBACK_MS, computeTimer } from '@/src/domain/timer';
@@ -103,6 +103,95 @@ describe('fast repository', () => {
     expect(await session.repo.getMode()).toBe('elapsed');
   });
 
+  it('clamps a start edit to the previous fast and never later than now', async () => {
+    const session = await tempSession();
+    cleanups.push(session.close);
+
+    await session.repo.start(daily, NOW - 20 * HOUR_MS, NOW - 8 * HOUR_MS);
+    await session.repo.end(NOW - 8 * HOUR_MS);
+    await session.repo.start(daily, NOW - HOUR_MS, NOW);
+
+    const overlapped = await session.repo.updateStart(NOW - 12 * HOUR_MS, NOW);
+    expect(overlapped.startedAt).toBe(NOW - 8 * HOUR_MS);
+
+    const clearOfThePreviousFast = await session.repo.updateStart(NOW - 2 * HOUR_MS, NOW);
+    expect(clearOfThePreviousFast.startedAt).toBe(NOW - 2 * HOUR_MS);
+
+    await session.executor.run('UPDATE completed_fasts SET ended_at = ? WHERE id = ?', [NOW + 5 * HOUR_MS, 'fast_1']);
+    const notFuture = await session.repo.updateStart(NOW - 3 * HOUR_MS, NOW);
+    expect(notFuture.startedAt).toBe(NOW);
+  });
+
+  it('skips invalid history rows and still returns the rest', async () => {
+    const session = await tempSession();
+    cleanups.push(session.close);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await session.executor.run(
+        `INSERT INTO completed_fasts (id, plan_id, plan_name, fasting_hours, started_at, ended_at)
+         VALUES ('bad-plan', 'nope', 'Nope', 16, ?, ?)`,
+        [NOW - 5 * HOUR_MS, NOW - 4 * HOUR_MS],
+      );
+      await session.executor.run(
+        `INSERT INTO completed_fasts (id, plan_id, plan_name, fasting_hours, started_at, ended_at)
+         VALUES ('bad-order', '16-8', '16:8', 16, ?, ?)`,
+        [NOW - HOUR_MS, NOW - 3 * HOUR_MS],
+      );
+      await session.repo.start(daily, NOW - 30 * 60 * 1000, NOW);
+      await session.repo.end(NOW);
+
+      const history = await session.repo.listCompleted();
+      expect(history.map((fast) => fast.id)).toEqual(['fast_1']);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/bad-plan/));
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/bad-order/));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('migrates a fresh database to v1 and does not run migrations again', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'horae-'));
+    const path = join(dir, 'horae.db');
+    const execs: string[] = [];
+    const open = () => {
+      const executor = openNodeExecutor(path);
+      const watching: ClosableSqlExecutor = {
+        exec: async (sql) => {
+          execs.push(sql);
+          await executor.exec(sql);
+        },
+        run: (sql, params) => executor.run(sql, params),
+        get: (sql, params) => executor.get(sql, params),
+        all: (sql, params) => executor.all(sql, params),
+        close: () => executor.close(),
+      };
+      return watching;
+    };
+
+    const first = open();
+    try {
+      await createRepository(first, { createId: () => 'fast_1' });
+      expect(await first.get<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 1 });
+      expect(execs.some((sql) => sql.includes('CREATE TABLE'))).toBe(true);
+      first.close();
+
+      execs.length = 0;
+      const second = open();
+      await createRepository(second, { createId: () => 'fast_2' });
+      expect(await second.get<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 1 });
+      expect(execs).toEqual([]);
+      second.close();
+    } finally {
+      try {
+        first.close();
+      } catch {
+        // Already closed after a successful first open.
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('reads integer columns that come back as bigint', async () => {
     const repo = await createRepository(bigintActiveFast());
     await expect(repo.getActive()).resolves.toMatchObject({
@@ -146,7 +235,8 @@ function bigintActiveFast(): SqlExecutor {
   return {
     async exec() {},
     async run() {},
-    async get<T>() {
+    async get<T>(sql: string) {
+      if (sql.includes('user_version')) return { user_version: 1 } as T;
       return {
         id: 'fast_1',
         plan_id: '16-8',

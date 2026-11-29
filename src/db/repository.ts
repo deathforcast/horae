@@ -2,7 +2,7 @@ import { assertFastingHours, assertPlan } from '@/src/domain/plans';
 import { assertEndTime, assertStartTime } from '@/src/domain/timer';
 import { isPlanId, isTimerMode, type ActiveFast, type CompletedFast, type FastingPlan, type TimerMode } from '@/src/domain/types';
 import type { SqlExecutor } from '@/src/db/executor';
-import { SCHEMA_SQL } from '@/src/db/schema';
+import { SCHEMA_SQL, SCHEMA_VERSION } from '@/src/db/schema';
 
 const TIMER_MODE_KEY = 'timer_mode';
 
@@ -35,7 +35,7 @@ export async function createRepository(
   options?: { createId?: () => string },
 ): Promise<FastRepository> {
   const createId = options?.createId ?? createFastId;
-  await db.exec(SCHEMA_SQL);
+  await migrate(db);
 
   async function getActive(): Promise<ActiveFast | null> {
     const row = await db.get<FastColumns>(
@@ -73,9 +73,11 @@ export async function createRepository(
       assertStartTime(startedAt, now);
       const active = await getActive();
       if (!active) throw new Error('No fast is running');
-      await db.run('UPDATE active_fast SET started_at = ? WHERE id = ?', [startedAt, active.id]);
+      const earliest = await previousCompletedEnd(db);
+      const clamped = Math.min(now, earliest == null ? startedAt : Math.max(startedAt, earliest));
+      await db.run('UPDATE active_fast SET started_at = ? WHERE id = ?', [clamped, active.id]);
       const stored = await getActive();
-      if (!stored || stored.startedAt !== startedAt) throw new Error('Could not update the start time');
+      if (!stored || stored.startedAt !== clamped) throw new Error('Could not update the start time');
       return stored;
     },
 
@@ -100,7 +102,15 @@ export async function createRepository(
          FROM completed_fasts
          ORDER BY ended_at DESC, started_at DESC`,
       );
-      return rows.map(readCompleted);
+      const fasts: CompletedFast[] = [];
+      for (const row of rows) {
+        try {
+          fasts.push(readCompleted(row));
+        } catch (error) {
+          logInvalidFast(row, error);
+        }
+      }
+      return fasts;
     },
 
     async getMode() {
@@ -153,7 +163,54 @@ function readFast(row: FastColumns): ActiveFast {
 
 function readCompleted(row: FastColumns): CompletedFast {
   if (row.ended_at == null) throw new Error('Stored fast is missing an end time');
-  return { ...readFast(row), endedAt: asFiniteNumber(row.ended_at, 'End time') };
+  const endedAt = asFiniteNumber(row.ended_at, 'End time');
+  const fast = readFast(row);
+  if (endedAt < fast.startedAt) throw new Error('Stored fast ends before it starts');
+  return { ...fast, endedAt };
+}
+
+const MIGRATIONS: readonly { version: number; sql: string }[] = [{ version: 1, sql: SCHEMA_SQL }];
+
+async function migrate(db: SqlExecutor): Promise<void> {
+  const latest = MIGRATIONS.at(-1);
+  if (!latest || latest.version !== SCHEMA_VERSION) {
+    throw new Error(`Migrations must reach schema version ${SCHEMA_VERSION}`);
+  }
+  const current = await readUserVersion(db);
+  const pending = MIGRATIONS.filter((migration) => migration.version > current);
+  if (pending.length === 0) return;
+  await transaction(db, async () => {
+    for (const migration of pending) {
+      await db.exec(migration.sql);
+      await db.exec(`PRAGMA user_version = ${migration.version}`);
+    }
+  });
+}
+
+async function readUserVersion(db: SqlExecutor): Promise<number> {
+  const row = await db.get<{ user_version?: number | bigint | null }>('PRAGMA user_version');
+  const value = row?.user_version;
+  if (value == null) return 0;
+  const version = typeof value === 'bigint' ? Number(value) : value;
+  if (!Number.isInteger(version) || version < 0) throw new Error('Database version is unreadable');
+  return version;
+}
+
+async function previousCompletedEnd(db: SqlExecutor): Promise<number | null> {
+  const row = await db.get<{ ended_at: number | bigint }>(
+    `SELECT ended_at FROM completed_fasts
+     WHERE ended_at >= started_at
+     ORDER BY ended_at DESC
+     LIMIT 1`,
+  );
+  if (!row) return null;
+  return asFiniteNumber(row.ended_at, 'End time');
+}
+
+function logInvalidFast(row: FastColumns, error: unknown): void {
+  const id = typeof row.id === 'string' && row.id.length > 0 ? row.id : 'unknown';
+  const message = error instanceof Error ? error.message : 'Unreadable fast';
+  console.warn(`Skipping invalid fast ${id}: ${message}`);
 }
 
 function asFiniteNumber(value: unknown, label: string): number {
