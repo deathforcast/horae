@@ -2,7 +2,7 @@ import { assertFastingHours, assertPlan } from '@/src/domain/plans';
 import { assertEndTime, assertStartTime } from '@/src/domain/timer';
 import { isPlanId, isTimerMode, type ActiveFast, type CompletedFast, type FastingPlan, type TimerMode } from '@/src/domain/types';
 import type { SqlExecutor } from '@/src/db/executor';
-import { SCHEMA_SQL, SCHEMA_VERSION } from '@/src/db/schema';
+import { SCHEMA_SQL, SCHEMA_VERSION, WORKOUT_V2_SQL } from '@/src/db/schema';
 
 const TIMER_MODE_KEY = 'timer_mode';
 
@@ -35,7 +35,7 @@ export async function createRepository(
   options?: { createId?: () => string },
 ): Promise<FastRepository> {
   const createId = options?.createId ?? createFastId;
-  await migrate(db);
+  await migrateDatabase(db);
 
   async function getActive(): Promise<ActiveFast | null> {
     const row = await db.get<FastColumns>(
@@ -169,9 +169,12 @@ function readCompleted(row: FastColumns): CompletedFast {
   return { ...fast, endedAt };
 }
 
-const MIGRATIONS: readonly { version: number; sql: string }[] = [{ version: 1, sql: SCHEMA_SQL }];
+const MIGRATIONS: readonly { version: number; sql: string }[] = [
+  { version: 1, sql: SCHEMA_SQL },
+  { version: 2, sql: WORKOUT_V2_SQL },
+];
 
-async function migrate(db: SqlExecutor): Promise<void> {
+export async function migrateDatabase(db: SqlExecutor): Promise<void> {
   const latest = MIGRATIONS.at(-1);
   if (!latest || latest.version !== SCHEMA_VERSION) {
     throw new Error(`Migrations must reach schema version ${SCHEMA_VERSION}`);

@@ -24,6 +24,8 @@ export default function PlayScreen() {
   const needsCatchUp =
     active != null &&
     projected != null &&
+    now >= active.startedAt &&
+    projected.session.startedAt >= active.startedAt &&
     (projected.phase.kind === 'done' || !samePlace(active, projected.session));
 
   usePhaseCue(projected?.phase ?? (workouts.lastCompleted ? { kind: 'done' } : null));
@@ -73,7 +75,7 @@ export default function PlayScreen() {
           actionError={workouts.actionError}
           onPause={() => void pause()}
           onResume={() => void resume()}
-          onSkip={() => void skip()}
+          onSkip={() => skip()}
           onQuit={() => {
             void quit().then((ok) => {
               if (ok) router.dismissTo('/workouts');

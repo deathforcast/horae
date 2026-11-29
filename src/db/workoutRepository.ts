@@ -1,7 +1,15 @@
 import type { SqlExecutor } from '@/src/db/executor';
-import { SCHEMA_SQL } from '@/src/db/schema';
-import { buildSession, elapsedActiveMs } from '@/src/workouts/timer';
-import { isSessionPhase, type CompletedWorkout, type Routine, type SessionStep, type WorkoutSession } from '@/src/workouts/types';
+import { migrateDatabase } from '@/src/db/repository';
+import { buildSession, elapsedActiveMs, workoutStatus } from '@/src/workouts/timer';
+import {
+  isSessionPhase,
+  isWorkoutStatus,
+  type CompletedWorkout,
+  type Routine,
+  type SessionStep,
+  type WorkoutSession,
+  type WorkoutStatus,
+} from '@/src/workouts/types';
 
 type ActiveColumns = {
   id: string;
@@ -17,6 +25,7 @@ type ActiveColumns = {
   paused_ms: number | bigint;
   workout_started_at: number | bigint;
   fasted: number | bigint;
+  work_skipped_ms: number | bigint;
 };
 
 type CompletedColumns = {
@@ -28,6 +37,7 @@ type CompletedColumns = {
   duration_ms: number | bigint;
   rounds: number | bigint;
   finished: number | bigint;
+  status: string;
   fasted: number | bigint;
 };
 
@@ -35,7 +45,7 @@ export type WorkoutRepository = {
   getActive(): Promise<WorkoutSession | null>;
   start(routine: Routine, now: number, fasted: boolean): Promise<WorkoutSession>;
   save(session: WorkoutSession): Promise<WorkoutSession>;
-  complete(endedAt: number, finished: boolean): Promise<CompletedWorkout>;
+  complete(endedAt: number, how: 'end' | 'quit'): Promise<CompletedWorkout>;
   listCompleted(): Promise<CompletedWorkout[]>;
 };
 
@@ -49,12 +59,12 @@ export async function createWorkoutRepository(
   options?: { createId?: () => string },
 ): Promise<WorkoutRepository> {
   const createId = options?.createId ?? createWorkoutId;
-  await db.exec(SCHEMA_SQL);
+  await migrateDatabase(db);
 
   async function getActive(): Promise<WorkoutSession | null> {
     const row = await db.get<ActiveColumns>(
       `SELECT id, routine_id, routine_name, rounds, steps_json, started_at, step_index, round_index,
-              phase, paused_at, paused_ms, workout_started_at, fasted
+              phase, paused_at, paused_ms, workout_started_at, fasted, work_skipped_ms
        FROM active_workout
        LIMIT 1`,
     );
@@ -71,8 +81,8 @@ export async function createWorkoutRepository(
       await db.run(
         `INSERT INTO active_workout (
            id, routine_id, routine_name, rounds, steps_json, started_at, step_index, round_index,
-           phase, paused_at, paused_ms, workout_started_at, fasted
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           phase, paused_at, paused_ms, workout_started_at, fasted, work_skipped_ms
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           session.id,
           session.routineId,
@@ -87,6 +97,7 @@ export async function createWorkoutRepository(
           session.pausedMs,
           session.workoutStartedAt,
           session.fasted ? 1 : 0,
+          session.workSkippedMs,
         ],
       );
       const stored = await getActive();
@@ -104,22 +115,33 @@ export async function createWorkoutRepository(
       ) {
         throw new Error('Stored workout does not match');
       }
+      if (session.startedAt < active.startedAt) throw new Error('Workout clock is invalid');
       assertCursor(session);
       await db.run(
         `UPDATE active_workout
-         SET started_at = ?, step_index = ?, round_index = ?, phase = ?, paused_at = ?, paused_ms = ?
+         SET started_at = ?, step_index = ?, round_index = ?, phase = ?, paused_at = ?, paused_ms = ?, work_skipped_ms = ?
          WHERE id = ?`,
-        [session.startedAt, session.stepIndex, session.roundIndex, session.phase, session.pausedAt, session.pausedMs, session.id],
+        [
+          session.startedAt,
+          session.stepIndex,
+          session.roundIndex,
+          session.phase,
+          session.pausedAt,
+          session.pausedMs,
+          session.workSkippedMs,
+          session.id,
+        ],
       );
       const stored = await getActive();
       if (!stored || !sameCursor(stored, session)) throw new Error('Could not save the workout');
       return stored;
     },
 
-    async complete(endedAt, finished) {
+    async complete(endedAt, how) {
       const active = await getActive();
       if (!active) throw new Error('No workout is running');
       const durationMs = elapsedActiveMs(active, endedAt);
+      const status: WorkoutStatus = how === 'quit' ? 'quit' : workoutStatus(active);
       const completed: CompletedWorkout = {
         id: active.id,
         routineId: active.routineId,
@@ -128,14 +150,14 @@ export async function createWorkoutRepository(
         endedAt,
         durationMs,
         rounds: active.rounds,
-        finished,
+        status,
         fasted: active.fasted,
       };
       await transaction(db, async () => {
         await db.run(
           `INSERT INTO completed_workouts (
-             id, routine_id, routine_name, started_at, ended_at, duration_ms, rounds, finished, fasted
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             id, routine_id, routine_name, started_at, ended_at, duration_ms, rounds, finished, fasted, status
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             completed.id,
             completed.routineId,
@@ -144,8 +166,9 @@ export async function createWorkoutRepository(
             completed.endedAt,
             completed.durationMs,
             completed.rounds,
-            completed.finished ? 1 : 0,
+            status === 'finished' ? 1 : 0,
             completed.fasted ? 1 : 0,
+            status,
           ],
         );
         await db.run('DELETE FROM active_workout WHERE id = ?', [active.id]);
@@ -155,7 +178,7 @@ export async function createWorkoutRepository(
 
     async listCompleted() {
       const rows = await db.all<CompletedColumns>(
-        `SELECT id, routine_id, routine_name, started_at, ended_at, duration_ms, rounds, finished, fasted
+        `SELECT id, routine_id, routine_name, started_at, ended_at, duration_ms, rounds, finished, fasted, status
          FROM completed_workouts
          ORDER BY ended_at DESC, started_at DESC`,
       );
@@ -171,12 +194,16 @@ function sameCursor(stored: WorkoutSession, session: WorkoutSession): boolean {
     stored.roundIndex === session.roundIndex &&
     stored.startedAt === session.startedAt &&
     stored.pausedAt === session.pausedAt &&
-    stored.pausedMs === session.pausedMs
+    stored.pausedMs === session.pausedMs &&
+    stored.workSkippedMs === session.workSkippedMs
   );
 }
 
 function assertCursor(session: WorkoutSession): void {
   if (!Number.isFinite(session.startedAt) || !Number.isFinite(session.pausedMs) || session.pausedMs < 0) {
+    throw new Error('Workout clock is invalid');
+  }
+  if (!Number.isFinite(session.workSkippedMs) || session.workSkippedMs < 0) {
     throw new Error('Workout clock is invalid');
   }
   if (session.pausedAt != null && (!Number.isFinite(session.pausedAt) || session.pausedAt < session.startedAt)) {
@@ -237,6 +264,7 @@ function readSession(row: ActiveColumns): WorkoutSession {
     phase: row.phase,
     pausedAt,
     pausedMs: asFiniteNumber(row.paused_ms, 'Paused time'),
+    workSkippedMs: asFiniteNumber(row.work_skipped_ms, 'Skipped work'),
     workoutStartedAt: asFiniteNumber(row.workout_started_at, 'Workout start'),
     fasted: readFlag(row.fasted, 'Fasted'),
   };
@@ -254,9 +282,14 @@ function readCompleted(row: CompletedColumns): CompletedWorkout {
     endedAt: asFiniteNumber(row.ended_at, 'End time'),
     durationMs: asFiniteNumber(row.duration_ms, 'Duration'),
     rounds: asFiniteNumber(row.rounds, 'Rounds'),
-    finished: readFlag(row.finished, 'Finished'),
+    status: readStatus(row.status),
     fasted: readFlag(row.fasted, 'Fasted'),
   };
+}
+
+function readStatus(value: string): WorkoutStatus {
+  if (!isWorkoutStatus(value)) throw new Error('Stored workout is unreadable');
+  return value;
 }
 
 function readSteps(json: string): SessionStep[] {

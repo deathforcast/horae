@@ -67,6 +67,8 @@ export type WorkoutSession = {
   pausedAt: number | null;
   /** Milliseconds already spent paused, not including an open pause. */
   pausedMs: number;
+  /** Work time jumped by Skip. Rest and get-ready do not count. */
+  workSkippedMs: number;
   /** Wall clock when the user started. Pause and phase changes do not move this. */
   workoutStartedAt: number;
   /** A fast was active when the workout started. */
@@ -84,11 +86,24 @@ export type CompletedWorkout = {
   /** Active time, with pauses removed. */
   durationMs: number;
   rounds: number;
-  /** True when the guided routine reached the end. False when the user quit. */
-  finished: boolean;
+  /**
+   * finished: the work played out.
+   * partial: some work was skipped, but not most of it.
+   * skipped: most of the work was skipped.
+   * quit: the user left before the end.
+   */
+  status: WorkoutStatus;
   /** A fast was active when the workout started. */
   fasted: boolean;
 };
+
+export type WorkoutStatus = 'finished' | 'partial' | 'skipped' | 'quit';
+
+const WORKOUT_STATUSES: readonly WorkoutStatus[] = ['finished', 'partial', 'skipped', 'quit'];
+
+export function isWorkoutStatus(value: string): value is WorkoutStatus {
+  return (WORKOUT_STATUSES as readonly string[]).includes(value);
+}
 
 type PhaseClock = {
   remainingMs: number;

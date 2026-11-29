@@ -44,4 +44,4 @@ Water, a week timeline, charts, and backup are later slices. They can be new mod
 
 ## Workouts
 
-Four built-in routines, all bodyweight: a 7-minute full body, a beginner 10, a fasted low-intensity mobility routine, and a core finisher. The player counts down work and rest from timestamps, so a reload mid-rest keeps the time that is left. Pause, resume, skip, and quit are stored with the session. A finished or quit workout is saved on this phone, including whether a fast was open when it started. History lists those next to completed fasts.
+Four built-in routines, all bodyweight: a 7-minute full body, a beginner 10, a fasted low-intensity mobility routine, and a core finisher. The player counts down work and rest from timestamps, so a reload mid-rest keeps the time that is left. Pause, resume, skip, and quit are stored with the session. A finished, partial, skipped, or quit workout is saved on this phone, including whether a fast was open when it started. History lists fasts and workouts together, newest first.

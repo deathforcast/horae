@@ -11,7 +11,7 @@ import { openNodeExecutor, type ClosableSqlExecutor } from '@/src/db/nodeExecuto
 import { createRepository } from '@/src/db/repository';
 import { createWorkoutRepository, type WorkoutRepository } from '@/src/db/workoutRepository';
 import { ROUTINES } from '@/src/workouts/routines';
-import { GET_READY_MS, pauseSession, projectSession } from '@/src/workouts/timer';
+import { GET_READY_MS, pauseSession, projectSession, skipSession } from '@/src/workouts/timer';
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
 const fullBody = ROUTINES[0]!;
@@ -29,7 +29,7 @@ describe('workout repository', () => {
     const session = await tempSession();
     cleanups.push(session.close);
     const intoRest = 2_500;
-    const at = NOW + GET_READY_MS + 30_000 + intoRest;
+    const at = NOW + GET_READY_MS + 48_000 + intoRest;
 
     const started = await session.workouts.start(fullBody, NOW, false);
     const fromStart = projectSession(started, at);
@@ -49,20 +49,20 @@ describe('workout repository', () => {
     });
     const again = projectSession(loaded!, at);
     expect(again.phase.kind).toBe('rest');
-    expect(again.phase.kind === 'rest' && again.phase.remainingMs).toBe(10_000 - intoRest);
+    expect(again.phase.kind === 'rest' && again.phase.remainingMs).toBe(14_000 - intoRest);
     expect(again.phase).toEqual(fromStart.phase);
   });
 
   it('catches up to rest from a stored start when the clock has moved', async () => {
     const session = await tempSession();
     cleanups.push(session.close);
-    const at = NOW + GET_READY_MS + 30_000 + 4_000;
+    const at = NOW + GET_READY_MS + 48_000 + 4_000;
 
     await session.workouts.start(fullBody, NOW, false);
     await session.reopen();
     const loaded = await session.workouts.getActive();
     const projected = projectSession(loaded!, at);
-    expect(projected.phase).toMatchObject({ kind: 'rest', remainingMs: 6_000, upcoming: { name: 'Squat' } });
+    expect(projected.phase).toMatchObject({ kind: 'rest', remainingMs: 10_000, upcoming: { name: 'Squat' } });
     expect(projected.phase.kind === 'rest' && projected.phase.upcoming.name).toBe('Squat');
   });
 
@@ -73,16 +73,16 @@ describe('workout repository', () => {
     expect(await session.fasts.getActive()).toBeNull();
     const fed = await session.workouts.start(mobility, NOW, (await session.fasts.getActive()) != null);
     expect(fed.fasted).toBe(false);
-    await session.workouts.complete(NOW + 5_000, false);
+    await session.workouts.complete(NOW + 5_000, 'quit');
 
     await session.fasts.start(daily, NOW - HOUR_MS, NOW);
     const fasted = await session.workouts.start(mobility, NOW + 6_000, (await session.fasts.getActive()) != null);
     expect(fasted.fasted).toBe(true);
-    const saved = await session.workouts.complete(NOW + 14_000, true);
+    const saved = await session.workouts.complete(NOW + 14_000, 'end');
     expect(saved).toMatchObject({
       routineName: 'Fasted mobility',
       fasted: true,
-      finished: true,
+      status: 'finished',
       startedAt: NOW + 6_000,
       durationMs: 8_000,
     });
@@ -90,10 +90,31 @@ describe('workout repository', () => {
     await session.reopen();
     expect(await session.workouts.getActive()).toBeNull();
     const history = await session.workouts.listCompleted();
-    expect(history.map((workout) => [workout.fasted, workout.finished])).toEqual([
-      [true, true],
-      [false, false],
+    expect(history.map((workout) => [workout.fasted, workout.status])).toEqual([
+      [true, 'finished'],
+      [false, 'quit'],
     ]);
+  });
+
+  it('saves a fully skipped workout as skipped instead of finished', async () => {
+    const session = await tempSession();
+    cleanups.push(session.close);
+    const core = ROUTINES[3]!;
+    let active = await session.workouts.start(core, NOW, false);
+    let now = NOW;
+    for (let i = 0; i < 40; i++) {
+      const outcome = skipSession(active, now);
+      await session.workouts.save(outcome.session);
+      if (outcome.done) {
+        const saved = await session.workouts.complete(now, 'end');
+        expect(saved.status).toBe('skipped');
+        expect(saved.durationMs).toBeLessThan(5_000);
+        return;
+      }
+      active = outcome.session;
+      now += 20;
+    }
+    throw new Error('skipped routine did not finish');
   });
 
   it('keeps a paused gap out of the saved duration and refuses a second workout', async () => {
@@ -103,13 +124,13 @@ describe('workout repository', () => {
     const started = await session.workouts.start(fullBody, NOW, true);
     const paused = pauseSession(started, NOW + 20_000);
     await session.workouts.save(paused);
-    const completed = await session.workouts.complete(NOW + 50_000, false);
+    const completed = await session.workouts.complete(NOW + 50_000, 'quit');
     expect(completed.fasted).toBe(true);
-    expect(completed.finished).toBe(false);
+    expect(completed.status).toBe('quit');
     expect(completed.durationMs).toBe(20_000);
     expect(await session.workouts.getActive()).toBeNull();
 
-    await expect(session.workouts.complete(NOW, true)).rejects.toThrow(/No workout is running/);
+    await expect(session.workouts.complete(NOW, 'end')).rejects.toThrow(/No workout is running/);
     await session.workouts.start(fullBody, NOW, false);
     await expect(session.workouts.start(mobility, NOW, false)).rejects.toThrow(/already running/);
   });
@@ -137,6 +158,7 @@ describe('workout repository', () => {
       fasted: true,
       startedAt: 1_700_000_000_000,
       pausedMs: 0,
+      workSkippedMs: 0,
     });
     await expect(repo.listCompleted()).resolves.toEqual([
       {
@@ -147,7 +169,7 @@ describe('workout repository', () => {
         endedAt: 1_700_000_008_000,
         durationMs: 8_000,
         rounds: 1,
-        finished: true,
+        status: 'finished',
         fasted: true,
       },
     ]);
@@ -211,6 +233,7 @@ function bigintWorkout(): SqlExecutor {
         paused_ms: 0n,
         workout_started_at: 1_700_000_000_000n,
         fasted: 1n,
+        work_skipped_ms: 0n,
       } as T;
     },
     async all<T>() {
@@ -224,6 +247,7 @@ function bigintWorkout(): SqlExecutor {
           duration_ms: 8_000n,
           rounds: 1n,
           finished: 1n,
+          status: 'finished',
           fasted: 1n,
         },
       ] as T[];

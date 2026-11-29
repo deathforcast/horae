@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/src/components/Button';
 import { ProgressRing } from '@/src/components/ProgressRing';
 import { formatLength } from '@/src/domain/format';
+import { createAdvanceGuard } from '@/src/workouts/advanceGuard';
 import { fastedLabel, formatCountdown, roundLabel } from '@/src/workouts/format';
 import type { CompletedWorkout, Phase, SessionStep } from '@/src/workouts/types';
 import { colors, fonts } from '@/src/theme';
@@ -20,7 +21,7 @@ type WorkoutPlayerProps = {
   actionError: string | null;
   onPause: () => void;
   onResume: () => void;
-  onSkip: () => void;
+  onSkip: () => void | Promise<unknown>;
   onQuit: () => void;
 };
 
@@ -37,6 +38,7 @@ export function WorkoutPlayer({
   onQuit,
 }: WorkoutPlayerProps) {
   const [confirming, setConfirming] = useState(false);
+  const skipGuard = useRef(createAdvanceGuard());
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const ringSize = width > 520 ? 280 : Math.min(280, Math.max(220, width - 72));
@@ -109,7 +111,17 @@ export function WorkoutPlayer({
             <Button label="Pause" disabled={busy} onPress={onPause} testID="pause-workout" />
           )}
           <View style={styles.secondaryRow}>
-            <Button label="Skip" tone="ghost" fill disabled={busy} onPress={onSkip} testID="skip-phase" />
+            <Button
+              label="Skip"
+              tone="ghost"
+              fill
+              disabled={busy}
+              onPress={() => {
+                if (!skipGuard.current.begin()) return;
+                void Promise.resolve(onSkip()).finally(() => skipGuard.current.end());
+              }}
+              testID="skip-phase"
+            />
             <Button label="Quit" tone="ghost" fill disabled={busy} onPress={() => setConfirming(true)} testID="quit-workout" />
           </View>
         </View>
@@ -129,24 +141,22 @@ export function WorkoutDone({ workout, onClose }: { workout: CompletedWorkout; o
       showsVerticalScrollIndicator={false}>
       <View style={styles.heading}>
         <Text style={styles.eyebrow}>{workout.routineName}</Text>
-        <Text style={styles.phase}>Done</Text>
+        <Text style={styles.phase}>{doneHeadline(workout.status)}</Text>
       </View>
       <View style={styles.timer}>
-        <ProgressRing progress={1} overtime={false} size={ringSize} color={colors.sage}>
-          <Text style={styles.doneWord}>Done</Text>
-          <Text style={[styles.heroLabel, { color: colors.sage }]}>{formatLength(workout.durationMs)}</Text>
+        <ProgressRing progress={1} overtime={false} size={ringSize} color={workout.status === 'finished' ? colors.sage : colors.muted}>
+          <Text style={styles.doneWord}>{doneHeadline(workout.status)}</Text>
+          <Text style={[styles.heroLabel, { color: workout.status === 'finished' ? colors.sage : colors.muted }]}>
+            {formatLength(workout.durationMs)}
+          </Text>
         </ProgressRing>
       </View>
       <View style={styles.doneCopy}>
         <Text style={[styles.doneLine, !workout.fasted && styles.doneLineMuted]}>{fastedLabel(workout.fasted)}</Text>
-        <Text style={styles.doneBody}>
-          {workout.fasted
-            ? 'A fast was open when you started. The log keeps that with the workout.'
-            : 'No fast was open when you started.'}
-        </Text>
+        <Text style={styles.doneBody}>{doneBody(workout)}</Text>
       </View>
       <View style={styles.spacer} />
-      <Button label="Done" onPress={onClose} testID="close-done" />
+      <Button label={workout.status === 'finished' ? 'Done' : 'Close'} onPress={onClose} testID="close-done" />
     </ScrollView>
   );
 }
@@ -168,6 +178,29 @@ function Chip({ label, color }: { label: string; color: string }) {
       <Text style={[styles.chipText, { color }]}>{label}</Text>
     </View>
   );
+}
+
+function doneHeadline(status: CompletedWorkout['status']): string {
+  if (status === 'skipped') return 'Skipped';
+  if (status === 'partial') return 'Partly done';
+  if (status === 'quit') return 'Quit';
+  return 'Done';
+}
+
+function doneBody(workout: CompletedWorkout): string {
+  const fasted = workout.fasted
+    ? 'A fast was open when you started.'
+    : 'No fast was open when you started.';
+  if (workout.status === 'skipped') {
+    return `Most of the work was skipped, so this is not saved as finished. ${fasted}`;
+  }
+  if (workout.status === 'partial') {
+    return `Some moves were skipped, so this is not a full session. ${fasted}`;
+  }
+  if (workout.status === 'quit') return `You left before the end. ${fasted}`;
+  return workout.fasted
+    ? 'A fast was open when you started. The log keeps that with the workout.'
+    : 'No fast was open when you started.';
 }
 
 function phaseTitle(kind: RunningPhase['kind']): string {

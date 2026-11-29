@@ -38,7 +38,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "NODE_OPTIONS='--disable-warning=ExperimentalWarning' vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/generate-router-types.mjs && tsc --noEmit",
     "lint": "expo lint"
   },
   "private": true

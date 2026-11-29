@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, createContext, type ReactNode } from 'react';
 
 import type { WorkoutRepository } from '@/src/db/workoutRepository';
+import { createAdvanceGuard } from '@/src/workouts/advanceGuard';
 import { routineById } from '@/src/workouts/routines';
 import { pauseSession, projectSession, resumeSession, skipSession } from '@/src/workouts/timer';
 import type { CompletedWorkout, WorkoutSession } from '@/src/workouts/types';
@@ -45,6 +46,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
   const tailRef = useRef<Promise<void>>(Promise.resolve());
   const catchingRef = useRef(false);
   const caughtUpOnLoad = useRef(false);
+  const skipGuard = useRef(createAdvanceGuard());
 
   useEffect(() => {
     aliveRef.current = true;
@@ -116,9 +118,9 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
     [readIntoState, repository],
   );
 
-  const finish = useCallback((repo: WorkoutRepository, endedAt: number, finished: boolean) => {
-    return repo.complete(endedAt, finished).then((saved) => {
-      if (finished && aliveRef.current) setLastCompleted(saved);
+  const finish = useCallback((repo: WorkoutRepository, endedAt: number, how: 'end' | 'quit') => {
+    return repo.complete(endedAt, how).then((saved) => {
+      if (how === 'end' && aliveRef.current) setLastCompleted(saved);
     });
   }, []);
 
@@ -129,9 +131,11 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
       const active = await repo.getActive();
       if (!active) return;
       const now = Date.now();
+      if (now < active.startedAt) return;
       const projected = projectSession(active, now);
+      if (projected.session.startedAt < active.startedAt) return;
       if (projected.phase.kind === 'done') {
-        await finish(repo, now, true);
+        await finish(repo, now, 'end');
         return;
       }
       if (
@@ -196,7 +200,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
           const now = Date.now();
           const paused = pauseSession(active, now);
           if (projectSession(paused, now).phase.kind === 'done') {
-            await finish(repo, now, true);
+            await finish(repo, now, 'end');
             return;
           }
           await repo.save(paused);
@@ -208,28 +212,30 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
           const now = Date.now();
           const resumed = resumeSession(active, now);
           if (resumed === 'done') {
-            await finish(repo, now, true);
+            await finish(repo, now, 'end');
             return;
           }
           await repo.save(resumed);
         }),
-      skip: () =>
-        enqueue(async (repo) => {
+      skip: () => {
+        if (!skipGuard.current.begin()) return Promise.resolve(false);
+        return enqueue(async (repo) => {
           const active = await repo.getActive();
           if (!active) throw new Error('No workout is running');
           const now = Date.now();
           const skipped = skipSession(active, now);
-          if (skipped === 'done') {
-            await finish(repo, now, true);
-            return;
-          }
-          await repo.save(skipped);
-        }),
+          if (skipped.session.startedAt < active.startedAt) return;
+          await repo.save(skipped.session);
+          if (skipped.done) await finish(repo, now, 'end');
+        }).finally(() => {
+          skipGuard.current.end();
+        });
+      },
       quit: () =>
         enqueue(async (repo) => {
           const active = await repo.getActive();
           if (!active) throw new Error('No workout is running');
-          await repo.complete(Date.now(), false);
+          await repo.complete(Date.now(), 'quit');
         }),
       catchUp,
     }),

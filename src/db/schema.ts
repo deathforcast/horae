@@ -1,5 +1,15 @@
-/** Current schema. Migrations in the repository apply this as user_version 1. */
-export const SCHEMA_VERSION = 1;
+/** Current schema. Migrations in the repository apply these in order. */
+export const SCHEMA_VERSION = 2;
+
+/**
+ * Workout log v2: how a session ended, and how much work a skip jumped.
+ * v1 created `finished`; new writes keep that column in sync and read `status`.
+ */
+export const WORKOUT_V2_SQL = `
+ALTER TABLE active_workout ADD COLUMN work_skipped_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE completed_workouts ADD COLUMN status TEXT NOT NULL DEFAULT 'finished';
+UPDATE completed_workouts SET status = CASE WHEN finished = 0 THEN 'quit' ELSE 'finished' END;
+`;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS active_fast (

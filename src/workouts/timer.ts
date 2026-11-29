@@ -35,6 +35,12 @@ export function projectSession(session: WorkoutSession, now: number): Projection
     return { phase: describe(session, cursor, elapsed), session };
   }
 
+  // A backward jump must not rewrite the phase start. Elapsed stays 0 until the
+  // clock catches up, and the stored session is left untouched.
+  if (now < session.startedAt) {
+    return { phase: describe(session, cursorOf(session), 0), session };
+  }
+
   let cursor = cursorOf(session);
   let elapsed = Math.max(0, now - session.startedAt);
 
@@ -68,12 +74,14 @@ export function pauseSession(session: WorkoutSession, now: number): WorkoutSessi
   const projected = projectSession(session, now);
   if (projected.phase.kind === 'done') return projected.session;
   if (projected.session.pausedAt != null) return projected.session;
+  if (now < projected.session.startedAt) return projected.session;
   return { ...projected.session, pausedAt: now };
 }
 
 /** Shifts the phase clock forward by the paused gap, then catches up if the phase already ended. */
 export function resumeSession(session: WorkoutSession, now: number): WorkoutSession | 'done' {
   if (!Number.isFinite(now)) throw new Error('Timestamps must be finite');
+  if (now < session.startedAt) return session;
   if (session.pausedAt == null) {
     const projected = projectSession(session, now);
     return projected.phase.kind === 'done' ? 'done' : projected.session;
@@ -84,26 +92,33 @@ export function resumeSession(session: WorkoutSession, now: number): WorkoutSess
     ...session,
     pausedMs: session.pausedMs + pausedFor,
     pausedAt: null,
-    startedAt: now - elapsed,
+    startedAt: Math.max(session.startedAt, now - elapsed),
   };
   const projected = projectSession(shifted, now);
   return projected.phase.kind === 'done' ? 'done' : projected.session;
 }
 
-/** Jump to the following phase. The new phase starts at `now`. */
-export function skipSession(session: WorkoutSession, now: number): WorkoutSession | 'done' {
+export type SkipResult = { done: boolean; session: WorkoutSession };
+
+/** Jump to the following phase. The new phase starts at `now`, never earlier than the current one. */
+export function skipSession(session: WorkoutSession, now: number): SkipResult {
   if (!Number.isFinite(now)) throw new Error('Timestamps must be finite');
+  if (now < session.startedAt) return { done: false, session };
   let base = session;
   if (session.pausedAt != null) {
     const resumed = resumeSession(session, now);
-    if (resumed === 'done') return 'done';
+    if (resumed === 'done') return { done: true, session };
     base = resumed;
   }
   const projected = projectSession(base, now);
-  if (projected.phase.kind === 'done') return 'done';
-  const advanced = advance(projected.session, cursorOf(projected.session));
-  if (advanced === 'done') return 'done';
-  return place(projected.session, advanced, now);
+  if (projected.phase.kind === 'done') return { done: true, session: projected.session };
+  const skipped =
+    projected.phase.kind === 'work'
+      ? { ...projected.session, workSkippedMs: projected.session.workSkippedMs + projected.phase.remainingMs }
+      : projected.session;
+  const advanced = advance(skipped, cursorOf(skipped));
+  if (advanced === 'done') return { done: true, session: skipped };
+  return { done: false, session: place(skipped, advanced, Math.max(now, skipped.startedAt)) };
 }
 
 export function samePlace(a: WorkoutSession, b: WorkoutSession): boolean {
@@ -166,9 +181,23 @@ export function buildSession(routine: Routine, now: number, fasted: boolean, id:
     phase: 'get-ready',
     pausedAt: null,
     pausedMs: 0,
+    workSkippedMs: 0,
     workoutStartedAt: now,
     fasted,
   };
+}
+
+/** Work time in the routine. Rest and get-ready are not included. */
+export function routineWorkMs(steps: readonly Pick<SessionStep, 'workSeconds'>[], rounds: number): number {
+  return steps.reduce((total, step) => total + step.workSeconds * 1000, 0) * rounds;
+}
+
+/** Finished when the work played out. Skipped when most of it was jumped. */
+export function workoutStatus(session: WorkoutSession): 'finished' | 'partial' | 'skipped' {
+  const workMs = routineWorkMs(session.steps, session.rounds);
+  if (session.workSkippedMs <= 0) return 'finished';
+  if (workMs > 0 && session.workSkippedMs * 2 > workMs) return 'skipped';
+  return 'partial';
 }
 
 function cursorOf(session: WorkoutSession): Cursor {

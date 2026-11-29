@@ -11,7 +11,9 @@ import {
   projectSession,
   resumeSession,
   routineDurationMs,
+  routineWorkMs,
   skipSession,
+  workoutStatus,
 } from '@/src/workouts/timer';
 import type { Routine, WorkoutSession } from '@/src/workouts/types';
 
@@ -110,18 +112,45 @@ describe('projectSession', () => {
   it('skips to the next phase, and skipping the last work finishes', () => {
     const at = START + GET_READY_MS + 5_000;
     const skipped = skipSession(session, at);
-    expect(skipped).not.toBe('done');
-    if (skipped === 'done') return;
-    expect(projectSession(skipped, at).phase).toMatchObject({
+    expect(skipped.done).toBe(false);
+    expect(projectSession(skipped.session, at).phase).toMatchObject({
       kind: 'rest',
       elapsedMs: 0,
       totalMs: 10_000,
       upcoming: { name: 'Plank' },
     });
+    expect(skipped.session.workSkippedMs).toBe(25_000);
 
     const duration = routineDurationMs(fixture.steps, fixture.rounds);
     const lastWork = START + GET_READY_MS + duration - 20_000 + 1_000;
-    expect(skipSession(session, lastWork)).toBe('done');
+    expect(skipSession(session, lastWork).done).toBe(true);
+  });
+
+  it('stays in get-ready when a backward clock jump is restored', () => {
+    const running = projectSession(session, START + 2_000);
+    expect(running.phase).toMatchObject({ kind: 'get-ready', remainingMs: GET_READY_MS - 2_000 });
+
+    const rewound = projectSession(running.session, START + 2_000 - 60_000);
+    expect(rewound.session).toBe(running.session);
+    expect(rewound.session.startedAt).toBe(START);
+    expect(rewound.phase).toMatchObject({ kind: 'get-ready' });
+
+    const restored = projectSession(rewound.session, START + 2_000);
+    expect(restored.phase).toMatchObject({ kind: 'get-ready', remainingMs: 3_000 });
+    expect(restored.session.startedAt).toBe(START);
+  });
+
+  it('records a fully skipped routine as skipped, not finished', () => {
+    let cursor = session;
+    let now = START;
+    for (let i = 0; i < 40; i++) {
+      const outcome = skipSession(cursor, now);
+      cursor = outcome.session;
+      if (outcome.done) break;
+      now += 20;
+    }
+    expect(workoutStatus(cursor)).toBe('skipped');
+    expect(cursor.workSkippedMs * 2).toBeGreaterThan(routineWorkMs(cursor.steps, cursor.rounds));
   });
 
   it('drops paused time out of the logged length', () => {
@@ -148,13 +177,14 @@ describe('built-in routines', () => {
     const beginner = ROUTINES[1]!;
     const mobility = ROUTINES[2]!;
     const core = ROUTINES[3]!;
-    expect(routineDurationMs(fullBody.steps, fullBody.rounds)).toBe(470_000);
-    expect(routineDurationMs(beginner.steps, beginner.rounds)).toBe(570_000);
+    expect(routineDurationMs(fullBody.steps, fullBody.rounds)).toBe(420_000);
+    expect(routineDurationMs(beginner.steps, beginner.rounds)).toBe(600_000);
     expect(routineDurationMs(mobility.steps, mobility.rounds)).toBe(480_000);
     expect(routineDurationMs(core.steps, core.rounds)).toBe(310_000);
     expect(core.rounds).toBe(2);
     expect(mobility.blurb.toLowerCase()).toContain('fast');
-    expect(routineMeta(fullBody)).toBe('7m 50s · 1 round · 12 moves');
+    expect(routineMeta(fullBody)).toBe('7m · 1 round · 7 moves');
+    expect(routineMeta(beginner)).toBe('10m · 1 round · 8 moves');
 
     for (const routine of ROUTINES) {
       const started = buildSession(routine, START, true, `workout_${routine.id}`);

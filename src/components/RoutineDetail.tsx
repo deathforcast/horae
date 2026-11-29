@@ -31,6 +31,11 @@ export function RoutineDetail({ routine, active, busy, actionError, onBack, onSt
         </Pressable>
         <ScreenHeader eyebrow="Routine" title={routine.name} subtitle={routine.blurb} />
         <Text style={styles.meta}>{routineMeta(routine)} · No equipment</Text>
+        <View style={styles.safety}>
+          <Text style={styles.safetyText}>
+            Stop for pain, dizziness, or lightheadedness. If you’re new to training fasted, check with your doctor first.
+          </Text>
+        </View>
         <View style={styles.list}>
           {routine.steps.map((step, index) => {
             const exercise = exerciseById(step.exerciseId);
@@ -90,7 +95,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.ember,
     marginTop: -12,
+    marginBottom: 12,
+  },
+  safety: {
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     marginBottom: 18,
+  },
+  safetyText: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.muted,
   },
   list: {
     gap: 8,

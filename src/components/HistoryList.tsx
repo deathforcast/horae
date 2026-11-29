@@ -6,8 +6,9 @@ import { APP_NAME } from '@/src/config';
 import { formatLength, formatWhen, outcomeLabel } from '@/src/domain/format';
 import { describeCompleted } from '@/src/domain/timer';
 import type { CompletedFast } from '@/src/domain/types';
+import { mergeHistory } from '@/src/history/timeline';
 import { fastedLabel } from '@/src/workouts/format';
-import type { CompletedWorkout } from '@/src/workouts/types';
+import type { CompletedWorkout, WorkoutStatus } from '@/src/workouts/types';
 import { colors, fonts } from '@/src/theme';
 
 export function HistoryList({
@@ -26,7 +27,7 @@ export function HistoryList({
       <ScreenHeader
         eyebrow={APP_NAME}
         title="History"
-        subtitle={empty ? 'Completed fasts and workouts stay on this phone.' : 'Stored on this phone.'}
+        subtitle={empty ? 'Completed fasts and workouts stay on this phone.' : 'Newest first. Stored on this phone.'}
       />
       {empty ? (
         <View style={styles.empty}>
@@ -37,31 +38,25 @@ export function HistoryList({
           </Text>
         </View>
       ) : (
-        <View style={styles.sections}>
-          {fasts.length > 0 ? (
-            <View style={styles.section}>
-              {workouts.length > 0 ? <Text style={styles.sectionTitle}>Fasts</Text> : null}
-              <View style={styles.list}>
-                {fasts.map((fast) => (
-                  <FastRow key={fast.id} fast={fast} now={now} />
-                ))}
-              </View>
-            </View>
-          ) : null}
-          {workouts.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Workouts</Text>
-              <View style={styles.list}>
-                {workouts.map((workout) => (
-                  <WorkoutRow key={workout.id} workout={workout} now={now} />
-                ))}
-              </View>
-            </View>
-          ) : null}
+        <View style={styles.list}>
+          {mergeHistory(fasts, workouts).map((entry) =>
+            entry.kind === 'fast' ? (
+              <FastRow key={entry.fast.id} fast={entry.fast} now={now} />
+            ) : (
+              <WorkoutRow key={entry.workout.id} workout={entry.workout} now={now} />
+            ),
+          )}
         </View>
       )}
     </ScrollView>
   );
+}
+
+function workoutStatusLabel(status: WorkoutStatus): string {
+  if (status === 'finished') return 'Finished';
+  if (status === 'partial') return 'Partial';
+  if (status === 'skipped') return 'Skipped';
+  return 'Quit early';
 }
 
 function FastRow({ fast, now }: { fast: CompletedFast; now: number }) {
@@ -71,6 +66,7 @@ function FastRow({ fast, now }: { fast: CompletedFast; now: number }) {
 
   return (
     <View style={styles.card}>
+      <Text style={styles.kicker}>Fast</Text>
       <View style={styles.row}>
         <Text style={styles.name}>{fast.planName}</Text>
         <Text style={[styles.outcome, { color: tone }]}>{outcome.text}</Text>
@@ -84,15 +80,16 @@ function FastRow({ fast, now }: { fast: CompletedFast; now: number }) {
 }
 
 function WorkoutRow({ workout, now }: { workout: CompletedWorkout; now: number }) {
-  const tone = workout.finished ? colors.sage : colors.muted;
+  const tone = workout.status === 'finished' ? colors.sage : colors.muted;
   const length = formatLength(workout.durationMs);
   const rounds = workout.rounds > 1 ? ` · ${workout.rounds} rounds` : '';
 
   return (
     <View style={styles.card} testID={`history-workout-${workout.id}`}>
+      <Text style={styles.kicker}>Workout</Text>
       <View style={styles.row}>
         <Text style={styles.name}>{workout.routineName}</Text>
-        <Text style={[styles.outcome, { color: tone }]}>{workout.finished ? 'Finished' : 'Quit early'}</Text>
+        <Text style={[styles.outcome, { color: tone }]}>{workoutStatusLabel(workout.status)}</Text>
       </View>
       <Text style={styles.length}>
         {length}
@@ -129,21 +126,15 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 300,
   },
-  sections: {
-    gap: 22,
-  },
-  section: {
-    gap: 10,
-  },
-  sectionTitle: {
-    fontFamily: fonts.semibold,
-    fontSize: 12,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    color: colors.faint,
-  },
   list: {
     gap: 10,
+  },
+  kicker: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.faint,
   },
   card: {
     backgroundColor: colors.card,

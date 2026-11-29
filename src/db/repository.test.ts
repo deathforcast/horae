@@ -150,7 +150,7 @@ describe('fast repository', () => {
     }
   });
 
-  it('migrates a fresh database to v1 and does not run migrations again', async () => {
+  it('migrates a fresh database to the current version and does not run migrations again', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'horae-'));
     const path = join(dir, 'horae.db');
     const execs: string[] = [];
@@ -172,14 +172,14 @@ describe('fast repository', () => {
     const first = open();
     try {
       await createRepository(first, { createId: () => 'fast_1' });
-      expect(await first.get<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 1 });
+      expect(await first.get<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 2 });
       expect(execs.some((sql) => sql.includes('CREATE TABLE'))).toBe(true);
       first.close();
 
       execs.length = 0;
       const second = open();
       await createRepository(second, { createId: () => 'fast_2' });
-      expect(await second.get<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 1 });
+      expect(await second.get<{ user_version: number }>('PRAGMA user_version')).toEqual({ user_version: 2 });
       expect(execs).toEqual([]);
       second.close();
     } finally {

@@ -5,16 +5,11 @@ const fullBody: RoutineStep[] = [
   'jumping-jacks',
   'squat',
   'push-up',
-  'crunch',
   'reverse-lunge',
   'glute-bridge',
-  'diamond-push-up',
-  'plank',
   'high-knees',
-  'forward-lunge',
-  'shoulder-tap',
-  'side-plank',
-].map((exerciseId) => ({ exerciseId, workSeconds: 30, restSeconds: 10 }));
+  'plank',
+].map((exerciseId) => ({ exerciseId, workSeconds: 48, restSeconds: 14 }));
 
 const beginner: RoutineStep[] = [
   'march',
@@ -25,7 +20,7 @@ const beginner: RoutineStep[] = [
   'easy-dead-bug',
   'hip-opener',
   'knee-plank',
-].map((exerciseId) => ({ exerciseId, workSeconds: 45, restSeconds: 30 }));
+].map((exerciseId) => ({ exerciseId, workSeconds: 40, restSeconds: 40 }));
 
 const mobility: RoutineStep[] = [
   'neck-turns',
@@ -49,14 +44,14 @@ export const ROUTINES: readonly Routine[] = [
   {
     id: 'full-body-7',
     name: '7-minute full body',
-    blurb: 'Twelve moves, 30 seconds on and 10 off. A full-body circuit with nothing but the floor.',
+    blurb: 'Seven moves, 48 seconds on and 14 off. A full-body circuit with nothing but the floor.',
     rounds: 1,
     steps: fullBody,
   },
   {
     id: 'beginner-10',
     name: 'Beginner 10',
-    blurb: 'Eight easier moves with longer rests. 45 seconds of work, 30 to breathe.',
+    blurb: 'Eight easier moves with equal rests. 40 seconds of work, 40 to breathe.',
     rounds: 1,
     steps: beginner,
   },
