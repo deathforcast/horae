@@ -10,7 +10,7 @@ export function LoadingScreen() {
     <Screen>
       <View style={styles.center}>
         <Text style={styles.eyebrow}>{APP_NAME}</Text>
-        <Text style={styles.body}>Opening your fasts…</Text>
+        <Text style={styles.body}>Opening your log…</Text>
       </View>
     </Screen>
   );
@@ -21,7 +21,7 @@ export function ErrorScreen({ message, onRetry }: { message: string; onRetry: ()
     <Screen>
       <View style={styles.center}>
         <Text style={styles.eyebrow}>{APP_NAME}</Text>
-        <Text style={styles.title}>The fast log could not be opened.</Text>
+        <Text style={styles.title}>The log could not be opened.</Text>
         <Text style={styles.body}>{message}</Text>
         <Button label="Try again" onPress={onRetry} />
       </View>

@@ -14,7 +14,7 @@
  *   src/components           plan picker, timer, history
  *   app/                     Expo Router screens
  *
- * Workouts, water, the week timeline, charts, and backup are later slices.
+ * Water, the week timeline, charts, and backup are later slices.
  * They should be new domain modules, tables, and routes, not flags on a fast.
  */
 

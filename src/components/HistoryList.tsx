@@ -6,44 +6,67 @@ import { APP_NAME } from '@/src/config';
 import { formatLength, formatWhen, outcomeLabel } from '@/src/domain/format';
 import { describeCompleted } from '@/src/domain/timer';
 import type { CompletedFast } from '@/src/domain/types';
+import { mergeHistory } from '@/src/history/timeline';
+import { fastedLabel } from '@/src/workouts/format';
+import type { CompletedWorkout, WorkoutStatus } from '@/src/workouts/types';
 import { colors, fonts } from '@/src/theme';
 
-export function HistoryList({ items, now }: { items: CompletedFast[]; now: number }) {
+export function HistoryList({
+  fasts,
+  workouts,
+  now,
+}: {
+  fasts: CompletedFast[];
+  workouts: CompletedWorkout[];
+  now: number;
+}) {
+  const empty = fasts.length === 0 && workouts.length === 0;
+
   return (
     <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       <ScreenHeader
         eyebrow={APP_NAME}
         title="History"
-        subtitle={
-          items.length === 0 ? 'Completed fasts stay on this phone.' : 'Newest first. Stored on this phone.'
-        }
+        subtitle={empty ? 'Completed fasts and workouts stay on this phone.' : 'Newest first. Stored on this phone.'}
       />
-      {items.length === 0 ? (
+      {empty ? (
         <View style={styles.empty}>
           <ProgressRing progress={0.18} overtime={false} size={112} stroke={8} />
-          <Text style={styles.emptyTitle}>No completed fasts</Text>
+          <Text style={styles.emptyTitle}>Nothing saved yet</Text>
           <Text style={styles.emptyBody}>
-            End a fast and it lands here with its length, and whether you stopped early or went past the goal.
+            End a fast or finish a workout and it lands here, including whether a fast was open when you trained.
           </Text>
         </View>
       ) : (
         <View style={styles.list}>
-          {items.map((fast) => (
-            <HistoryRow key={fast.id} fast={fast} now={now} />
-          ))}
+          {mergeHistory(fasts, workouts).map((entry) =>
+            entry.kind === 'fast' ? (
+              <FastRow key={entry.fast.id} fast={entry.fast} now={now} />
+            ) : (
+              <WorkoutRow key={entry.workout.id} workout={entry.workout} now={now} />
+            ),
+          )}
         </View>
       )}
     </ScrollView>
   );
 }
 
-function HistoryRow({ fast, now }: { fast: CompletedFast; now: number }) {
+function workoutStatusLabel(status: WorkoutStatus): string {
+  if (status === 'finished') return 'Finished';
+  if (status === 'partial') return 'Partial';
+  if (status === 'skipped') return 'Skipped';
+  return 'Quit early';
+}
+
+function FastRow({ fast, now }: { fast: CompletedFast; now: number }) {
   const result = describeCompleted(fast);
   const outcome = outcomeLabel(result);
   const tone = outcome.tone === 'over' ? colors.coral : outcome.tone === 'met' ? colors.sage : colors.muted;
 
   return (
     <View style={styles.card}>
+      <Text style={styles.kicker}>Fast</Text>
       <View style={styles.row}>
         <Text style={styles.name}>{fast.planName}</Text>
         <Text style={[styles.outcome, { color: tone }]}>{outcome.text}</Text>
@@ -52,6 +75,28 @@ function HistoryRow({ fast, now }: { fast: CompletedFast; now: number }) {
         {formatLength(result.durationMs)} of a {fast.fastingHours}h goal
       </Text>
       <Text style={styles.when}>Ended {formatWhen(fast.endedAt, now)}</Text>
+    </View>
+  );
+}
+
+function WorkoutRow({ workout, now }: { workout: CompletedWorkout; now: number }) {
+  const tone = workout.status === 'finished' ? colors.sage : colors.muted;
+  const length = formatLength(workout.durationMs);
+  const rounds = workout.rounds > 1 ? ` · ${workout.rounds} rounds` : '';
+
+  return (
+    <View style={styles.card} testID={`history-workout-${workout.id}`}>
+      <Text style={styles.kicker}>Workout</Text>
+      <View style={styles.row}>
+        <Text style={styles.name}>{workout.routineName}</Text>
+        <Text style={[styles.outcome, { color: tone }]}>{workoutStatusLabel(workout.status)}</Text>
+      </View>
+      <Text style={styles.length}>
+        {length}
+        {rounds}
+      </Text>
+      <Text style={[styles.fasted, workout.fasted && styles.fastedOn]}>{fastedLabel(workout.fasted)}</Text>
+      <Text style={styles.when}>Ended {formatWhen(workout.endedAt, now)}</Text>
     </View>
   );
 }
@@ -84,6 +129,13 @@ const styles = StyleSheet.create({
   list: {
     gap: 10,
   },
+  kicker: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.faint,
+  },
   card: {
     backgroundColor: colors.card,
     borderRadius: 18,
@@ -113,6 +165,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
     fontVariant: ['tabular-nums'],
+  },
+  fasted: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.faint,
+  },
+  fastedOn: {
+    color: colors.sage,
   },
   when: {
     fontFamily: fonts.regular,

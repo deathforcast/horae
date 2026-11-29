@@ -2,7 +2,14 @@ import { assertFastingHours, assertPlan } from '@/src/domain/plans';
 import { assertEndTime, assertStartTime } from '@/src/domain/timer';
 import { isPlanId, isTimerMode, type ActiveFast, type CompletedFast, type FastingPlan, type TimerMode } from '@/src/domain/types';
 import type { SqlExecutor } from '@/src/db/executor';
-import { SCHEMA_SQL, SCHEMA_VERSION } from '@/src/db/schema';
+import {
+  ADD_WORK_SKIPPED_MS_SQL,
+  ADD_WORKOUT_STATUS_SQL,
+  BACKFILL_WORKOUT_STATUS_SQL,
+  SCHEMA_SQL,
+  SCHEMA_VERSION,
+  WORKOUT_TABLES_SQL,
+} from '@/src/db/schema';
 
 const TIMER_MODE_KEY = 'timer_mode';
 
@@ -35,13 +42,29 @@ export async function createRepository(
   options?: { createId?: () => string },
 ): Promise<FastRepository> {
   const createId = options?.createId ?? createFastId;
-  await migrate(db);
+  await migrateDatabase(db);
 
   async function getActive(): Promise<ActiveFast | null> {
     const row = await db.get<FastColumns>(
       'SELECT id, plan_id, plan_name, fasting_hours, started_at FROM active_fast LIMIT 1',
     );
-    return row ? readFast(row) : null;
+    if (!row) return null;
+    try {
+      return readFast(row);
+    } catch (error) {
+      logInvalidFast(row, error);
+      if (typeof row.id === 'string' && row.id.length > 0) {
+        await db.run('DELETE FROM active_fast WHERE id = ?', [row.id]);
+      } else {
+        await db.run('DELETE FROM active_fast');
+      }
+      return null;
+    }
+  }
+
+  async function clampStart(startedAt: number, now: number): Promise<number> {
+    const earliest = await previousCompletedEnd(db);
+    return Math.min(now, earliest == null ? startedAt : Math.max(startedAt, earliest));
   }
 
   return {
@@ -52,17 +75,18 @@ export async function createRepository(
       assertStartTime(startedAt, now);
       const existing = await getActive();
       if (existing) throw new Error('A fast is already running');
+      const clamped = await clampStart(startedAt, now);
       const fast: ActiveFast = {
         id: createId(),
         planId: plan.id,
         planName: plan.name,
         fastingHours: plan.fastingHours,
-        startedAt,
+        startedAt: clamped,
       };
       await db.run(
         `INSERT INTO active_fast (id, plan_id, plan_name, fasting_hours, started_at)
          VALUES (?, ?, ?, ?, ?)`,
-        [fast.id, fast.planId, fast.planName, fast.fastingHours, fast.startedAt],
+        [fast.id, fast.planId, fast.planName, fast.fastingHours, clamped],
       );
       const stored = await getActive();
       if (!stored || stored.id !== fast.id) throw new Error('Could not save the fast');
@@ -73,8 +97,7 @@ export async function createRepository(
       assertStartTime(startedAt, now);
       const active = await getActive();
       if (!active) throw new Error('No fast is running');
-      const earliest = await previousCompletedEnd(db);
-      const clamped = Math.min(now, earliest == null ? startedAt : Math.max(startedAt, earliest));
+      const clamped = await clampStart(startedAt, now);
       await db.run('UPDATE active_fast SET started_at = ? WHERE id = ?', [clamped, active.id]);
       const stored = await getActive();
       if (!stored || stored.startedAt !== clamped) throw new Error('Could not update the start time');
@@ -169,9 +192,18 @@ function readCompleted(row: FastColumns): CompletedFast {
   return { ...fast, endedAt };
 }
 
-const MIGRATIONS: readonly { version: number; sql: string }[] = [{ version: 1, sql: SCHEMA_SQL }];
+type Migration = {
+  version: number;
+  run: (db: SqlExecutor) => Promise<void>;
+};
 
-async function migrate(db: SqlExecutor): Promise<void> {
+const MIGRATIONS: readonly Migration[] = [
+  { version: 1, run: (db) => db.exec(SCHEMA_SQL) },
+  { version: 2, run: (db) => db.exec(WORKOUT_TABLES_SQL) },
+  { version: 3, run: applyWorkoutStatus },
+];
+
+export async function migrateDatabase(db: SqlExecutor): Promise<void> {
   const latest = MIGRATIONS.at(-1);
   if (!latest || latest.version !== SCHEMA_VERSION) {
     throw new Error(`Migrations must reach schema version ${SCHEMA_VERSION}`);
@@ -181,10 +213,25 @@ async function migrate(db: SqlExecutor): Promise<void> {
   if (pending.length === 0) return;
   await transaction(db, async () => {
     for (const migration of pending) {
-      await db.exec(migration.sql);
+      await migration.run(db);
       await db.exec(`PRAGMA user_version = ${migration.version}`);
     }
   });
+}
+
+async function applyWorkoutStatus(db: SqlExecutor): Promise<void> {
+  if (!(await hasColumn(db, 'active_workout', 'work_skipped_ms'))) {
+    await db.exec(ADD_WORK_SKIPPED_MS_SQL);
+  }
+  if (!(await hasColumn(db, 'completed_workouts', 'status'))) {
+    await db.exec(ADD_WORKOUT_STATUS_SQL);
+    await db.exec(BACKFILL_WORKOUT_STATUS_SQL);
+  }
+}
+
+async function hasColumn(db: SqlExecutor, table: string, column: string): Promise<boolean> {
+  const rows = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  return rows.some((row) => row.name === column);
 }
 
 async function readUserVersion(db: SqlExecutor): Promise<number> {

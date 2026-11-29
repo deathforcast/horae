@@ -9,15 +9,17 @@ type ProgressRingProps = {
   overtime: boolean;
   size?: number;
   stroke?: number;
+  /** Overrides the ember / overtime colors when a phase has its own accent. */
+  color?: string;
   children?: ReactNode;
 };
 
-export function ProgressRing({ progress, overtime, size = 280, stroke = 14, children }: ProgressRingProps) {
+export function ProgressRing({ progress, overtime, size = 280, stroke = 14, color, children }: ProgressRingProps) {
   const clamped = Math.min(1, Math.max(0, progress));
   const radius = (size - stroke) / 2;
   const center = size / 2;
   const circumference = 2 * Math.PI * radius;
-  const color = overtime ? colors.coral : colors.ember;
+  const strokeColor = color ?? (overtime ? colors.coral : colors.ember);
 
   return (
     <View style={{ width: size, height: size }} accessibilityRole="image">
@@ -28,7 +30,7 @@ export function ProgressRing({ progress, overtime, size = 280, stroke = 14, chil
             cx={center}
             cy={center}
             r={radius}
-            stroke={color}
+            stroke={strokeColor}
             strokeWidth={stroke}
             fill="none"
             strokeLinecap="round"
