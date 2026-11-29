@@ -7,6 +7,7 @@ import {
   clampFastingHours,
   createCustomPlan,
   isValidFastingHours,
+  parseFastingHoursInput,
   planSummary,
   presetDetail,
 } from '@/src/domain/plans';
@@ -54,6 +55,18 @@ describe('custom plans', () => {
     expect(planSummary(createCustomPlan(24))).toBe('24h fast');
     expect(createCustomPlan(36)).toMatchObject({ fastingHours: 36, eatingHours: null });
     expect(planSummary(createCustomPlan(36))).toBe('36h fast');
+  });
+
+  it('rejects decimals, signs, and extra digits instead of coercing them', () => {
+    expect(parseFastingHoursInput('1')).toBe(1);
+    expect(parseFastingHoursInput('16')).toBe(16);
+    expect(parseFastingHoursInput('168')).toBe(168);
+    expect(parseFastingHoursInput('16.5')).toBeNull();
+    expect(parseFastingHoursInput('-5')).toBeNull();
+    expect(parseFastingHoursInput('1680')).toBeNull();
+    expect(parseFastingHoursInput('0')).toBeNull();
+    expect(parseFastingHoursInput('01')).toBeNull();
+    expect(parseFastingHoursInput('')).toBeNull();
   });
 
   it('rejects hours outside the allowed range', () => {

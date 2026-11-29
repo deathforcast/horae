@@ -14,6 +14,13 @@ export function isValidFastingHours(hours: number): boolean {
   return Number.isInteger(hours) && hours >= MIN_FASTING_HOURS && hours <= MAX_FASTING_HOURS;
 }
 
+/** Whole hours typed as digits, from 1 to 168. Decimals, signs, and extra digits are rejected. */
+export function parseFastingHoursInput(text: string): number | null {
+  if (!/^[1-9]\d{0,2}$/.test(text)) return null;
+  const hours = Number(text);
+  return isValidFastingHours(hours) ? hours : null;
+}
+
 export function assertFastingHours(hours: number): void {
   if (!isValidFastingHours(hours)) {
     throw new Error(`Fasting hours must be a whole number from ${MIN_FASTING_HOURS} to ${MAX_FASTING_HOURS}`);

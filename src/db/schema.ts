@@ -1,3 +1,6 @@
+/** Current schema. Migrations in the repository apply this as user_version 1. */
+export const SCHEMA_VERSION = 1;
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS active_fast (
   id TEXT PRIMARY KEY,

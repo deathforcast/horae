@@ -2,7 +2,7 @@
 
 Offline fasting tracker for iOS and Android. Slice 1 is the fast: choose a plan, start whenever you want, and keep the result. No ads, no account, no paywall. Elapsed time is calculated from the start timestamp, so leaving the app does not pause it.
 
-The product name is `APP_NAME` in `src/config.ts`.
+The product name is `APP_NAME` in `src/config.ts`. Keeping the database file named `fastfit.db` only preserves Expo Go data inside the same slug scope, and renaming the slug from fastfit to horae already moved that scope; that is acceptable before release.
 
 ## Run
 
