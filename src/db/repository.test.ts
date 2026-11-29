@@ -9,7 +9,7 @@ import { HOUR_MS, MAX_LOOKBACK_MS, computeTimer } from '@/src/domain/timer';
 import type { SqlExecutor } from '@/src/db/executor';
 import { openNodeExecutor, type ClosableSqlExecutor } from '@/src/db/nodeExecutor';
 import { createRepository, type FastRepository } from '@/src/db/repository';
-import { SCHEMA_SQL, SCHEMA_VERSION } from '@/src/db/schema';
+import { SCHEMA_SQL, SCHEMA_VERSION, WORKOUT_TABLES_SQL } from '@/src/db/schema';
 import { createWorkoutRepository } from '@/src/db/workoutRepository';
 import { ROUTINES } from '@/src/workouts/routines';
 
@@ -292,6 +292,39 @@ describe('fast repository', () => {
       expect(await workouts.listCompleted()).toEqual([saved]);
       expect((await repo.getActive())?.id).toBe('active-16');
       expect((await repo.listCompleted())[0]?.id).toBe('done-18');
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('upgrades a 690f937 database that already has the status columns', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'horae-v2-'));
+    const path = join(dir, 'horae.db');
+    const setup = openNodeExecutor(path);
+    await setup.exec(SCHEMA_SQL);
+    await setup.exec(WORKOUT_TABLES_SQL);
+    await setup.exec('ALTER TABLE active_workout ADD COLUMN work_skipped_ms INTEGER NOT NULL DEFAULT 0');
+    await setup.exec(`ALTER TABLE completed_workouts ADD COLUMN status TEXT NOT NULL DEFAULT 'finished'`);
+    await setup.exec('PRAGMA user_version = 2');
+    await setup.run(
+      `INSERT INTO active_fast (id, plan_id, plan_name, fasting_hours, started_at)
+       VALUES ('active-16', '16-8', '16:8', 16, ?)`,
+      [NOW - HOUR_MS],
+    );
+    setup.close();
+
+    const db = openNodeExecutor(path);
+    try {
+      const repo = await createRepository(db, { createId: () => 'fast_next' });
+      expect(await db.get('PRAGMA user_version')).toEqual({ user_version: SCHEMA_VERSION });
+      await expect(repo.getActive()).resolves.toMatchObject({
+        id: 'active-16',
+        planId: '16-8',
+        planName: '16:8',
+        fastingHours: 16,
+        startedAt: NOW - HOUR_MS,
+      });
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });

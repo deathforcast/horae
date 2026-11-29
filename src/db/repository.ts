@@ -2,7 +2,14 @@ import { assertFastingHours, assertPlan } from '@/src/domain/plans';
 import { assertEndTime, assertStartTime } from '@/src/domain/timer';
 import { isPlanId, isTimerMode, type ActiveFast, type CompletedFast, type FastingPlan, type TimerMode } from '@/src/domain/types';
 import type { SqlExecutor } from '@/src/db/executor';
-import { SCHEMA_SQL, SCHEMA_VERSION, WORKOUT_STATUS_SQL, WORKOUT_TABLES_SQL } from '@/src/db/schema';
+import {
+  ADD_WORK_SKIPPED_MS_SQL,
+  ADD_WORKOUT_STATUS_SQL,
+  BACKFILL_WORKOUT_STATUS_SQL,
+  SCHEMA_SQL,
+  SCHEMA_VERSION,
+  WORKOUT_TABLES_SQL,
+} from '@/src/db/schema';
 
 const TIMER_MODE_KEY = 'timer_mode';
 
@@ -185,10 +192,15 @@ function readCompleted(row: FastColumns): CompletedFast {
   return { ...fast, endedAt };
 }
 
-const MIGRATIONS: readonly { version: number; sql: string }[] = [
-  { version: 1, sql: SCHEMA_SQL },
-  { version: 2, sql: WORKOUT_TABLES_SQL },
-  { version: 3, sql: WORKOUT_STATUS_SQL },
+type Migration = {
+  version: number;
+  run: (db: SqlExecutor) => Promise<void>;
+};
+
+const MIGRATIONS: readonly Migration[] = [
+  { version: 1, run: (db) => db.exec(SCHEMA_SQL) },
+  { version: 2, run: (db) => db.exec(WORKOUT_TABLES_SQL) },
+  { version: 3, run: applyWorkoutStatus },
 ];
 
 export async function migrateDatabase(db: SqlExecutor): Promise<void> {
@@ -201,10 +213,25 @@ export async function migrateDatabase(db: SqlExecutor): Promise<void> {
   if (pending.length === 0) return;
   await transaction(db, async () => {
     for (const migration of pending) {
-      await db.exec(migration.sql);
+      await migration.run(db);
       await db.exec(`PRAGMA user_version = ${migration.version}`);
     }
   });
+}
+
+async function applyWorkoutStatus(db: SqlExecutor): Promise<void> {
+  if (!(await hasColumn(db, 'active_workout', 'work_skipped_ms'))) {
+    await db.exec(ADD_WORK_SKIPPED_MS_SQL);
+  }
+  if (!(await hasColumn(db, 'completed_workouts', 'status'))) {
+    await db.exec(ADD_WORKOUT_STATUS_SQL);
+    await db.exec(BACKFILL_WORKOUT_STATUS_SQL);
+  }
+}
+
+async function hasColumn(db: SqlExecutor, table: string, column: string): Promise<boolean> {
+  const rows = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  return rows.some((row) => row.name === column);
 }
 
 async function readUserVersion(db: SqlExecutor): Promise<number> {
