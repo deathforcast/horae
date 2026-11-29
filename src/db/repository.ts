@@ -41,7 +41,23 @@ export async function createRepository(
     const row = await db.get<FastColumns>(
       'SELECT id, plan_id, plan_name, fasting_hours, started_at FROM active_fast LIMIT 1',
     );
-    return row ? readFast(row) : null;
+    if (!row) return null;
+    try {
+      return readFast(row);
+    } catch (error) {
+      logInvalidFast(row, error);
+      if (typeof row.id === 'string' && row.id.length > 0) {
+        await db.run('DELETE FROM active_fast WHERE id = ?', [row.id]);
+      } else {
+        await db.run('DELETE FROM active_fast');
+      }
+      return null;
+    }
+  }
+
+  async function clampStart(startedAt: number, now: number): Promise<number> {
+    const earliest = await previousCompletedEnd(db);
+    return Math.min(now, earliest == null ? startedAt : Math.max(startedAt, earliest));
   }
 
   return {
@@ -52,17 +68,18 @@ export async function createRepository(
       assertStartTime(startedAt, now);
       const existing = await getActive();
       if (existing) throw new Error('A fast is already running');
+      const clamped = await clampStart(startedAt, now);
       const fast: ActiveFast = {
         id: createId(),
         planId: plan.id,
         planName: plan.name,
         fastingHours: plan.fastingHours,
-        startedAt,
+        startedAt: clamped,
       };
       await db.run(
         `INSERT INTO active_fast (id, plan_id, plan_name, fasting_hours, started_at)
          VALUES (?, ?, ?, ?, ?)`,
-        [fast.id, fast.planId, fast.planName, fast.fastingHours, fast.startedAt],
+        [fast.id, fast.planId, fast.planName, fast.fastingHours, clamped],
       );
       const stored = await getActive();
       if (!stored || stored.id !== fast.id) throw new Error('Could not save the fast');
@@ -73,8 +90,7 @@ export async function createRepository(
       assertStartTime(startedAt, now);
       const active = await getActive();
       if (!active) throw new Error('No fast is running');
-      const earliest = await previousCompletedEnd(db);
-      const clamped = Math.min(now, earliest == null ? startedAt : Math.max(startedAt, earliest));
+      const clamped = await clampStart(startedAt, now);
       await db.run('UPDATE active_fast SET started_at = ? WHERE id = ?', [clamped, active.id]);
       const stored = await getActive();
       if (!stored || stored.startedAt !== clamped) throw new Error('Could not update the start time');

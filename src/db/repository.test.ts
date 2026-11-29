@@ -50,17 +50,17 @@ describe('fast repository', () => {
     cleanups.push(session.close);
 
     await session.repo.start(daily, NOW - HOUR_MS, NOW);
-    const edited = await session.repo.updateStart(NOW - 20 * HOUR_MS, NOW);
-    expect(edited.startedAt).toBe(NOW - 20 * HOUR_MS);
-    await session.repo.end(NOW);
+    const edited = await session.repo.updateStart(NOW - 22 * HOUR_MS, NOW);
+    expect(edited.startedAt).toBe(NOW - 22 * HOUR_MS);
+    await session.repo.end(NOW - 2 * HOUR_MS);
 
-    await session.repo.start(createCustomPlan(14), NOW - 3 * HOUR_MS, NOW);
-    await session.repo.end(NOW - HOUR_MS);
+    await session.repo.start(createCustomPlan(14), NOW - 2 * HOUR_MS, NOW);
+    await session.repo.end(NOW);
 
     const history = await session.repo.listCompleted();
     expect(history.map((fast) => [fast.planName, fast.endedAt - fast.startedAt])).toEqual([
-      ['16:8', 20 * HOUR_MS],
       ['14h custom', 2 * HOUR_MS],
+      ['16:8', 20 * HOUR_MS],
     ]);
 
     await session.reopen();
@@ -101,6 +101,47 @@ describe('fast repository', () => {
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     );
     expect(await session.repo.getMode()).toBe('elapsed');
+  });
+
+  it('clamps a new fast to the previous fast and never later than now', async () => {
+    const session = await tempSession();
+    cleanups.push(session.close);
+
+    await session.repo.start(daily, NOW - 10 * HOUR_MS, NOW);
+    await session.repo.end(NOW - 4 * HOUR_MS);
+
+    const overlapped = await session.repo.start(omad, NOW - 8 * HOUR_MS, NOW);
+    expect(overlapped.startedAt).toBe(NOW - 4 * HOUR_MS);
+    await session.repo.end(NOW - HOUR_MS);
+
+    const clearOfThePreviousFast = await session.repo.start(daily, NOW - 30 * 60 * 1000, NOW);
+    expect(clearOfThePreviousFast.startedAt).toBe(NOW - 30 * 60 * 1000);
+  });
+
+  it('discards an unreadable active fast and still lists history', async () => {
+    const session = await tempSession();
+    cleanups.push(session.close);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await session.repo.start(daily, NOW - HOUR_MS, NOW);
+      await session.repo.end(NOW);
+      await session.executor.run(
+        `INSERT INTO active_fast (id, plan_id, plan_name, fasting_hours, started_at)
+         VALUES ('bad', 'nope', 'Nope', 16, ?)`,
+        [NOW],
+      );
+
+      expect(await session.repo.getActive()).toBeNull();
+      expect((await session.repo.listCompleted()).map((fast) => fast.id)).toEqual(['fast_1']);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/bad/));
+      expect(await session.executor.get('SELECT id FROM active_fast')).toBeNull();
+
+      const started = await session.repo.start(daily, NOW, NOW);
+      expect(started.planId).toBe('16-8');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('clamps a start edit to the previous fast and never later than now', async () => {
