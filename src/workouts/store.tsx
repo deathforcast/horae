@@ -44,9 +44,8 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
   const openingRef = useRef<Promise<WorkoutRepository> | null>(null);
   const aliveRef = useRef(true);
   const tailRef = useRef<Promise<void>>(Promise.resolve());
-  const catchingRef = useRef(false);
   const caughtUpOnLoad = useRef(false);
-  const skipGuard = useRef(createAdvanceGuard());
+  const advanceGuard = useRef(createAdvanceGuard());
 
   useEffect(() => {
     aliveRef.current = true;
@@ -125,8 +124,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const catchUp = useCallback(() => {
-    if (catchingRef.current) return Promise.resolve(true);
-    catchingRef.current = true;
+    if (!advanceGuard.current.begin()) return Promise.resolve(true);
     return enqueue(async (repo) => {
       const active = await repo.getActive();
       if (!active) return;
@@ -147,7 +145,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
         await repo.save(projected.session);
       }
     }, true).finally(() => {
-      catchingRef.current = false;
+      advanceGuard.current.end();
     });
   }, [enqueue, finish]);
 
@@ -218,7 +216,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
           await repo.save(resumed);
         }),
       skip: () => {
-        if (!skipGuard.current.begin()) return Promise.resolve(false);
+        if (!advanceGuard.current.begin()) return Promise.resolve(false);
         return enqueue(async (repo) => {
           const active = await repo.getActive();
           if (!active) throw new Error('No workout is running');
@@ -228,7 +226,7 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
           await repo.save(skipped.session);
           if (skipped.done) await finish(repo, now, 'end');
         }).finally(() => {
-          skipGuard.current.end();
+          advanceGuard.current.end();
         });
       },
       quit: () =>

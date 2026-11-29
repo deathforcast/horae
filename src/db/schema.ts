@@ -1,16 +1,10 @@
-/** Current schema. Migrations in the repository apply these in order. */
-export const SCHEMA_VERSION = 2;
-
 /**
- * Workout log v2: how a session ended, and how much work a skip jumped.
- * v1 created `finished`; new writes keep that column in sync and read `status`.
+ * Shipped migrations are append-only.
+ * user_version 1 shipped in 54453f7. Never edit a migration that has already shipped.
+ * Add a new version after the last one for every later change.
  */
-export const WORKOUT_V2_SQL = `
-ALTER TABLE active_workout ADD COLUMN work_skipped_ms INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE completed_workouts ADD COLUMN status TEXT NOT NULL DEFAULT 'finished';
-UPDATE completed_workouts SET status = CASE WHEN finished = 0 THEN 'quit' ELSE 'finished' END;
-`;
 
+/** Shipped as user_version 1. Do not edit this string. */
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS active_fast (
   id TEXT PRIMARY KEY,
@@ -33,7 +27,10 @@ CREATE TABLE IF NOT EXISTS preferences (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+`;
 
+/** user_version 2. Workout tables. Appended after the shipped v1 schema. */
+export const WORKOUT_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS active_workout (
   id TEXT PRIMARY KEY,
   routine_id TEXT NOT NULL,
@@ -62,3 +59,12 @@ CREATE TABLE IF NOT EXISTS completed_workouts (
   fasted INTEGER NOT NULL
 );
 `;
+
+/** user_version 3. Skipped-work time and the end status. */
+export const WORKOUT_STATUS_SQL = `
+ALTER TABLE active_workout ADD COLUMN work_skipped_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE completed_workouts ADD COLUMN status TEXT NOT NULL DEFAULT 'finished';
+UPDATE completed_workouts SET status = CASE WHEN finished = 0 THEN 'quit' ELSE 'finished' END;
+`;
+
+export const SCHEMA_VERSION = 3;

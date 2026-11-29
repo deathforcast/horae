@@ -2,7 +2,7 @@ import { assertFastingHours, assertPlan } from '@/src/domain/plans';
 import { assertEndTime, assertStartTime } from '@/src/domain/timer';
 import { isPlanId, isTimerMode, type ActiveFast, type CompletedFast, type FastingPlan, type TimerMode } from '@/src/domain/types';
 import type { SqlExecutor } from '@/src/db/executor';
-import { SCHEMA_SQL, SCHEMA_VERSION, WORKOUT_V2_SQL } from '@/src/db/schema';
+import { SCHEMA_SQL, SCHEMA_VERSION, WORKOUT_STATUS_SQL, WORKOUT_TABLES_SQL } from '@/src/db/schema';
 
 const TIMER_MODE_KEY = 'timer_mode';
 
@@ -187,7 +187,8 @@ function readCompleted(row: FastColumns): CompletedFast {
 
 const MIGRATIONS: readonly { version: number; sql: string }[] = [
   { version: 1, sql: SCHEMA_SQL },
-  { version: 2, sql: WORKOUT_V2_SQL },
+  { version: 2, sql: WORKOUT_TABLES_SQL },
+  { version: 3, sql: WORKOUT_STATUS_SQL },
 ];
 
 export async function migrateDatabase(db: SqlExecutor): Promise<void> {
